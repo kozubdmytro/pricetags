@@ -9,7 +9,7 @@
 
 
 
-// ctrl + shift + P = Little FS to upload 
+// Upload the data directory to LittleFS to install the web form.
 
 // WiFi
 const char* ssid = "YOUR_WIFI_SSID";
@@ -20,13 +20,13 @@ ESP8266WebServer server(80);
 #define EPD_WIDTH   EPD_2IN13B_V4_WIDTH
 #define EPD_HEIGHT  EPD_2IN13B_V4_HEIGHT
 
-char text1[32] = "AKTION";
+char text1[32] = "SALE";
 char text2[32] = "IP";
 char text3[32] = "";
-char text4[32] = "1,00";
+char text4[32] = "1.00";
 char text5[32] = "";
-char text6[32] = "La Strada";
-char mhd[32] = "";
+char text6[32] = "";
+char bestBefore[32] = "";
 
 bool redModeEnabled = false;
 bool monoBaseValid = false;
@@ -49,17 +49,17 @@ bool updateDisplay() {
       RedImage = BlackImage + ImageSize;
     }
 
-    char priceWithEuro[32];
+    char priceWithCurrency[32];
 
-    strncpy(priceWithEuro, text4, sizeof(priceWithEuro) - 1);
-    priceWithEuro[sizeof(priceWithEuro) - 1] = '\0';
+    strncpy(priceWithCurrency, text4, sizeof(priceWithCurrency) - 1);
+    priceWithCurrency[sizeof(priceWithCurrency) - 1] = '\0';
 
-    strncat(priceWithEuro, "$", sizeof(priceWithEuro) - strlen(priceWithEuro) - 1);
+    strncat(priceWithCurrency, "$", sizeof(priceWithCurrency) - strlen(priceWithCurrency) - 1);
 
     int textWidth = strlen(text4) * Font24.Width; 
-    int textWidthAktion = strlen(text1) * Font24.Width; 
+    int saleHeadingWidth = strlen(text1) * Font24.Width;
     int textWidth5 = strlen(text5) * Font20.Width;
-    int textWidthLaStrada = strlen(text6) * Font12.Width;
+    int shopNameWidth = strlen(text6) * Font12.Width;
     int textHeight = Font20.Height;    
     int x0 = 220 - textWidth - textWidth5 - 20;
     int y0 = 90;
@@ -77,15 +77,15 @@ bool updateDisplay() {
       Paint_Clear(WHITE);
 
       Paint_SelectImage(BlackImage);
-      Paint_DrawString_EN(124 - (textWidthLaStrada / 2),  5,  text6, &Font12, WHITE, BLACK); //12
+      Paint_DrawString_EN(124 - (shopNameWidth / 2),  5,  text6, &Font12, WHITE, BLACK); //12
       Paint_DrawString_EN(5,   35, text2, &Font20, WHITE, BLACK); //20
        if (text2 == "IP") {
       Paint_DrawString_EN(5, 55, WiFi.localIP().toString().c_str(), &Font20, WHITE, BLACK);
     }
     else {}
       Paint_DrawString_EN(5,   55, text3, &Font20, WHITE, BLACK); //20
-      Paint_DrawString_EN(220 - textWidth, 90, priceWithEuro, &Font24, WHITE, BLACK); //24
-      Paint_DrawString_EN(5,  110, mhd, &Font12, WHITE, BLACK); //12
+      Paint_DrawString_EN(220 - textWidth, 90, priceWithCurrency, &Font24, WHITE, BLACK); //24
+      Paint_DrawString_EN(5,  110, bestBefore, &Font12, WHITE, BLACK); //12
     }
     else {
       Paint_NewImage(BlackImage, EPD_WIDTH, EPD_HEIGHT, 270, WHITE);
@@ -95,12 +95,12 @@ bool updateDisplay() {
       
       Paint_SelectImage(RedImage);
       Paint_DrawRectangle(0, 0, 250, 30, WHITE, DOT_PIXEL_1X1, DRAW_FILL_FULL);
-      Paint_DrawString_EN(124 - (textWidthAktion/2),  5,  text1, &Font24, WHITE, RED); //24
+      Paint_DrawString_EN(124 - (saleHeadingWidth/2),  5,  text1, &Font24, WHITE, RED); //24
       Paint_DrawString_EN(5,   35, text2, &Font20, WHITE, WHITE); //20
       Paint_DrawString_EN(5,   55, text3, &Font20, WHITE, WHITE); //20
-      Paint_DrawString_EN(220 - textWidth, 90, priceWithEuro, &Font24, WHITE, WHITE); //24
+      Paint_DrawString_EN(220 - textWidth, 90, priceWithCurrency, &Font24, WHITE, WHITE); //24
       Paint_DrawString_EN(x0, y0, text5, &Font20, WHITE, WHITE); //20
-      Paint_DrawString_EN(5,  110, mhd, &Font12, WHITE, WHITE); //12
+      Paint_DrawString_EN(5,  110, bestBefore, &Font12, WHITE, WHITE); //12
       if (strcmp(text5, "") == 0) {} 
         else {
           Paint_DrawLine(x0, y0 + textHeight, x0 + textWidth, y0, WHITE, DOT_PIXEL_2X2, LINE_STYLE_SOLID);
@@ -143,7 +143,7 @@ void handleRoot() {
   html.replace("{text5}", String(text5));
   html.replace("{text6}", String(text6));
   html.replace("{redModeChecked}", redModeEnabled ? "checked" : "");
-  html.replace("{mhd}", String(mhd));
+  html.replace("{mhd}", String(bestBefore));
 
   server.send(200, "text/html", html);
 }
@@ -170,8 +170,8 @@ void handleUpdate() {
     text5[sizeof(text5) - 1] = '\0';
   } 
   if (server.hasArg("mhd")) {
-    strncpy(mhd, server.arg("mhd").c_str(), sizeof(mhd) - 1);
-    mhd[sizeof(mhd) - 1] = '\0';
+    strncpy(bestBefore, server.arg("mhd").c_str(), sizeof(bestBefore) - 1);
+    bestBefore[sizeof(bestBefore) - 1] = '\0';
   }
   if (server.hasArg("text6")) {
     strncpy(text6, server.arg("text6").c_str(), sizeof(text6) - 1);
@@ -192,7 +192,7 @@ void handleUpdate() {
   
 server.send(200, "text/html", 
   "<!DOCTYPE html>"
-  "<html>"
+  "<html lang='en'>"
     "<head>"
       "<meta charset='UTF-8'>"
       "<title>Display updated</title>"
@@ -228,7 +228,7 @@ void setup() {
       Serial.print(".");
       delay(200);
     }
-    Serial.println("\nWiFi connected");
+    Serial.println("\nWi-Fi connected");
     Serial.println("IP address: " + WiFi.localIP().toString());
 
     if (!LittleFS.begin()) {

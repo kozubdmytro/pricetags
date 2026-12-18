@@ -62,10 +62,10 @@ typedef struct _tFont
 } sFONT;
 
 //GB2312
-typedef struct                                          // 汉字字模数据结构
+typedef struct                                          // Chinese character bitmap data
 {
-  unsigned char index[3];                               // 汉字内码索引
-  const char matrix[MAX_HEIGHT_FONT*MAX_WIDTH_FONT/8];  // 点阵码数据
+  unsigned char index[3];                               // Encoded character index
+  const char matrix[MAX_HEIGHT_FONT*MAX_WIDTH_FONT/8];  // Glyph bitmap data
 }CH_CN;
 
 typedef struct

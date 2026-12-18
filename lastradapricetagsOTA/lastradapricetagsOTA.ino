@@ -1,20 +1,19 @@
 #include <ESP8266WiFi.h>
 #include <ESP8266WebServer.h>
 #include <LittleFS.h>
-#include "DEV_Config.h"
-#include "EPD.h"
-#include "GUI_Paint.h"
+#include "src/epd/DEV_Config.h"
+#include "src/epd/utility/EPD_2in13b_V4.h"
+#include "src/epd/GUI_Paint.h"
 #include <stdlib.h>
 #include <string.h>
-#include <Updater.h>
 
 
 
-
+// ctrl + shift + P = Little FS to upload 
 
 // WiFi
-const char* ssid = "ok"; // "ok"; // TakeAway
-const char* password = "12345612"; // "12345612"; // lastrada
+const char* ssid = "YOUR_WIFI_SSID";
+const char* password = "YOUR_WIFI_PASSWORD";
 
 ESP8266WebServer server(80);
 
@@ -26,32 +25,28 @@ char text2[32] = "IP";
 char text3[32] = "";
 char text4[32] = "1,00";
 char text5[32] = "";
+char text6[32] = "La Strada";
+char mhd[32] = "";
 
-bool redModeEnabled = true;
+bool redModeEnabled = false;
+bool monoBaseValid = false;
+UBYTE partialUpdates = 0;
+const UBYTE MaxPartialUpdates = 5;
 
 UBYTE *BlackImage = NULL;
 UBYTE *RedImage   = NULL;
-UWORD ImageSize   = 0;
+const UWORD ImageSize = ((EPD_WIDTH + 7) / 8) * EPD_HEIGHT;
 
 
-void updateDisplay() {
-    if (BlackImage != NULL) {
-      free(BlackImage);
-      BlackImage = NULL;
-    }
-    if (RedImage != NULL) {
-      free(RedImage);
-      RedImage = NULL;
-    }
-
-    ImageSize = ((EPD_WIDTH % 8 == 0) ? (EPD_WIDTH / 8) : (EPD_WIDTH / 8 + 1)) * EPD_HEIGHT;
-  
-    BlackImage = (UBYTE *)malloc(ImageSize);
-    if (BlackImage == NULL) return;
-    RedImage = (UBYTE *)malloc(ImageSize);
-    if (RedImage == NULL) {
-      free(BlackImage);
-      return;
+bool updateDisplay() {
+    if (BlackImage == NULL) {
+      // One allocation owns both frames for the lifetime of the application.
+      BlackImage = (UBYTE *)malloc(2 * ImageSize);
+      if (BlackImage == NULL) {
+        Serial.println("Display update failed: frame-buffer allocation failed");
+        return false;
+      }
+      RedImage = BlackImage + ImageSize;
     }
 
     char priceWithEuro[32];
@@ -62,7 +57,9 @@ void updateDisplay() {
     strncat(priceWithEuro, "$", sizeof(priceWithEuro) - strlen(priceWithEuro) - 1);
 
     int textWidth = strlen(text4) * Font24.Width; 
+    int textWidthAktion = strlen(text1) * Font24.Width; 
     int textWidth5 = strlen(text5) * Font20.Width;
+    int textWidthLaStrada = strlen(text6) * Font12.Width;
     int textHeight = Font20.Height;    
     int x0 = 220 - textWidth - textWidth5 - 20;
     int y0 = 90;
@@ -80,7 +77,7 @@ void updateDisplay() {
       Paint_Clear(WHITE);
 
       Paint_SelectImage(BlackImage);
-      Paint_DrawString_EN(100,  5,  "La Strada", &Font12, WHITE, BLACK); //12
+      Paint_DrawString_EN(124 - (textWidthLaStrada / 2),  5,  text6, &Font12, WHITE, BLACK); //12
       Paint_DrawString_EN(5,   35, text2, &Font20, WHITE, BLACK); //20
        if (text2 == "IP") {
       Paint_DrawString_EN(5, 55, WiFi.localIP().toString().c_str(), &Font20, WHITE, BLACK);
@@ -88,6 +85,7 @@ void updateDisplay() {
     else {}
       Paint_DrawString_EN(5,   55, text3, &Font20, WHITE, BLACK); //20
       Paint_DrawString_EN(220 - textWidth, 90, priceWithEuro, &Font24, WHITE, BLACK); //24
+      Paint_DrawString_EN(5,  110, mhd, &Font12, WHITE, BLACK); //12
     }
     else {
       Paint_NewImage(BlackImage, EPD_WIDTH, EPD_HEIGHT, 270, WHITE);
@@ -97,11 +95,12 @@ void updateDisplay() {
       
       Paint_SelectImage(RedImage);
       Paint_DrawRectangle(0, 0, 250, 30, WHITE, DOT_PIXEL_1X1, DRAW_FILL_FULL);
-      Paint_DrawString_EN(70,  5,  text1, &Font24, WHITE, RED); //24
+      Paint_DrawString_EN(124 - (textWidthAktion/2),  5,  text1, &Font24, WHITE, RED); //24
       Paint_DrawString_EN(5,   35, text2, &Font20, WHITE, WHITE); //20
       Paint_DrawString_EN(5,   55, text3, &Font20, WHITE, WHITE); //20
       Paint_DrawString_EN(220 - textWidth, 90, priceWithEuro, &Font24, WHITE, WHITE); //24
       Paint_DrawString_EN(x0, y0, text5, &Font20, WHITE, WHITE); //20
+      Paint_DrawString_EN(5,  110, mhd, &Font12, WHITE, WHITE); //12
       if (strcmp(text5, "") == 0) {} 
         else {
           Paint_DrawLine(x0, y0 + textHeight, x0 + textWidth, y0, WHITE, DOT_PIXEL_2X2, LINE_STYLE_SOLID);
@@ -109,21 +108,23 @@ void updateDisplay() {
       
     }
   
-    EPD_2IN13B_V4_Display(BlackImage, RedImage);
-    DEV_Delay_ms(4000);
-
-    digitalWrite(LED_BUILTIN, LOW);
-    delay(100);
-    digitalWrite(LED_BUILTIN, HIGH);
-    delay(100);
-    digitalWrite(LED_BUILTIN, LOW);
-    delay(100);
-    digitalWrite(LED_BUILTIN, HIGH);
-    delay(100);
-    digitalWrite(LED_BUILTIN, LOW);
-    delay(100);
-    digitalWrite(LED_BUILTIN, HIGH);
-    delay(100);
+    const unsigned long started = millis();
+    if (redModeEnabled) {
+      monoBaseValid = false;
+      Serial.println("Display: full color refresh");
+      if (!EPD_2IN13B_V4_Init()) return false;
+      if (!EPD_2IN13B_V4_Display(BlackImage, RedImage)) return false;
+      EPD_2IN13B_V4_Sleep();
+    } else {
+      const bool fullUpdate = !monoBaseValid || partialUpdates >= MaxPartialUpdates;
+      monoBaseValid = false; // A failed operation requires a fresh base next time.
+      Serial.println(fullUpdate ? "Display: full B/W base refresh" : "Display: B/W partial refresh");
+      if (!EPD_2IN13B_V4_DisplayMono(BlackImage, fullUpdate)) return false;
+      monoBaseValid = true;
+      partialUpdates = fullUpdate ? 0 : partialUpdates + 1;
+    }
+    Serial.printf("Display update completed in %lu ms\n", millis() - started);
+    return true;
 }
 
 void handleRoot() {
@@ -140,7 +141,10 @@ void handleRoot() {
   html.replace("{text3}", String(text3));
   html.replace("{text4}", String(text4));
   html.replace("{text5}", String(text5));
-  
+  html.replace("{text6}", String(text6));
+  html.replace("{redModeChecked}", redModeEnabled ? "checked" : "");
+  html.replace("{mhd}", String(mhd));
+
   server.send(200, "text/html", html);
 }
 
@@ -164,6 +168,14 @@ void handleUpdate() {
   if (server.hasArg("text5")) {
     strncpy(text5, server.arg("text5").c_str(), sizeof(text5) - 1);
     text5[sizeof(text5) - 1] = '\0';
+  } 
+  if (server.hasArg("mhd")) {
+    strncpy(mhd, server.arg("mhd").c_str(), sizeof(mhd) - 1);
+    mhd[sizeof(mhd) - 1] = '\0';
+  }
+  if (server.hasArg("text6")) {
+    strncpy(text6, server.arg("text6").c_str(), sizeof(text6) - 1);
+    text6[sizeof(text6) - 1] = '\0';
   }
   
   if (server.hasArg("redMode")) {
@@ -172,14 +184,18 @@ void handleUpdate() {
     redModeEnabled = false;
   }
   
-  updateDisplay();
+  if (!updateDisplay()) {
+    server.send(503, "text/plain; charset=utf-8",
+      "Display update failed. Please try again.");
+    return;
+  }
   
 server.send(200, "text/html", 
   "<!DOCTYPE html>"
   "<html>"
     "<head>"
       "<meta charset='UTF-8'>"
-      "<title>Aktualisiert</title>"
+      "<title>Display updated</title>"
       "<style>"
         "body { margin:0; padding:0; font-family: Arial, sans-serif; background:#f2f2f2; }"
         ".container { display: flex; justify-content: center; align-items: center; min-height: 100vh; }"
@@ -190,8 +206,8 @@ server.send(200, "text/html",
     "<body>"
       "<div class='container'>"
         "<div class='message-box'>"
-          "<h1>Bildschirm wurde aktualisiert</h1>"
-          "<a class='button' href='/'>Zurück</a>"
+          "<h1>Display updated</h1>"
+          "<a class='button' href='/'>Back</a>"
         "</div>"
       "</div>"
     "</body>"
@@ -205,18 +221,10 @@ void setup() {
     Serial.begin(115200);
 
     DEV_Module_Init();
-    EPD_2IN13B_V4_Init();
-    EPD_2IN13B_V4_Clear();
-    DEV_Delay_ms(500);
     printf("Started\r\n");
 
     WiFi.begin(ssid, password);
-    pinMode(LED_BUILTIN, OUTPUT);
     while (WiFi.status() != WL_CONNECTED) {
-      digitalWrite(LED_BUILTIN, HIGH);
-      Serial.print(".");
-      delay(200);
-      digitalWrite(LED_BUILTIN, LOW);
       Serial.print(".");
       delay(200);
     }
@@ -224,50 +232,19 @@ void setup() {
     Serial.println("IP address: " + WiFi.localIP().toString());
 
     if (!LittleFS.begin()) {
-      Serial.println("Ошибка монтирования LittleFS");
+      Serial.println("LittleFS mount failed");
       return;
     }
 
     server.on("/", handleRoot);
     server.on("/update", handleUpdate);
 
-    // --- OTA через веб-страницу ---
-    server.on("/fw", HTTP_GET, [](){
-      server.send(200, "text/html",
-        "<form method='POST' action='/fw' enctype='multipart/form-data'>"
-        "<input type='file' name='firmware'><input type='submit' value='OTA Update'>"
-        "</form>");
-    });
-    server.on("/fw", HTTP_POST, [](){
-        server.send(200, "text/plain", "Done, wait...");
-        ESP.restart();
-      }, [](){
-        HTTPUpload& up = server.upload();
-        if (up.status == UPLOAD_FILE_START) {
-          size_t maxSketchSpace = ESP.getFreeSketchSpace();
-          if (!Update.begin(maxSketchSpace)) {
-            Update.printError(Serial);
-          }
-        } else if (up.status == UPLOAD_FILE_WRITE) {
-          if (Update.write(up.buf, up.currentSize) != up.currentSize) {
-            Update.printError(Serial);
-          }
-        } else if (up.status == UPLOAD_FILE_END) {
-          if (!Update.end(true)) {
-            Update.printError(Serial);
-          }
-        }
-    });
-    // -------------------------------
-
     server.begin();
     Serial.println("HTTP server running");
 
-    digitalWrite(LED_BUILTIN, LOW);
-    delay(3000);
-    digitalWrite(LED_BUILTIN, HIGH);
-
-    updateDisplay();
+    if (!updateDisplay()) {
+      Serial.println("Initial display update failed; retry using /update");
+    }
 }
 
 void loop() {

@@ -2,7 +2,7 @@
 <html>
   <head>
     <meta charset="UTF-8">
-    <title>Bildschirm aktualisiren</title>
+    <title>Update price tag</title>
     <style>
       * {
         margin: 0;
@@ -77,28 +77,36 @@
   <body>
     <div class="container">
       <div class="form">
-        <h1>Bildschirm</h1>
+        <h1>Price tag</h1>
         <form action="/update" method="GET">
           <label>
-            text1:
+            Restaurant / shop name:
+            <input type="text" name="text6" value="{text6}">
+          </label>
+          <label>
+            Line 1:
             <input type="text" name="text2" value="{text2}">
           </label>
           <label>
-            text2:
+            Line 2:
             <input type="text" name="text3" value="{text3}">
           </label>
           <label>
-            Alte Preis:
+            Previous price:
             <input type="text" name="text5" value="{text5}">
           </label>
           <label>
-            Preis:
+            Price:
             <input type="text" name="text4" value="{text4}">
           </label>
           <label>
-            <input type="checkbox" name="redMode" value="on"> ROT
+            Best before:
+            <input type="text" name="mhd" value="{mhd}">
           </label>
-          <input type="submit" value="Aktualisieren">
+          <label>
+            <input type="checkbox" name="redMode" value="on" {redModeChecked}> Red (sale)
+          </label>
+          <input type="submit" value="Update display">
         </form>
       </div>
     </div>
